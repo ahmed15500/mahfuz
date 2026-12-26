@@ -1,0 +1,10 @@
+signing/
+*.jks
+*.keystore
+local.properties
+build-manual/
+app/build/
+.gradle/
+core/target/
+*.apk
+*.idsig

@@ -1,0 +1,60 @@
+#!/bin/bash
+# محفوظ manual build — Gradle daemon network-isolated in this VM (same as Basmety).
+set -e
+export JAVA_HOME=~/jdk17
+export PATH="$JAVA_HOME/bin:$PATH"
+BT=~/android-sdk/build-tools/35.0.0
+AJAR=~/android-sdk/platforms/android-35/android.jar
+ROOT=~/workspace/mahfuz
+MB=~/workspace/basmety/manual-build
+OUT=$ROOT/build-manual
+mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex" "$OUT/res"
+
+echo "== 1) aapt2 compile+link =="
+"$BT/aapt2" compile --dir "$ROOT/app/src/main/res" -o "$OUT/res/app.zip"
+"$BT/aapt2" link -o "$OUT/base.apk" -I "$AJAR" \
+  --manifest "$ROOT/app/src/main/AndroidManifest.xml" \
+  --java "$OUT/gen" \
+  --min-sdk-version 26 --target-sdk-version 34 \
+  --version-code 1 --version-name 1.0 \
+  "$OUT/res/app.zip" "$MB"/res-compiled/*.zip
+
+echo "== 2) kotlinc =="
+rm -rf "$OUT/classes"; mkdir -p "$OUT/classes"
+CP=$(cat "$MB/cp.txt")
+find "$ROOT/app/src/main/java" -name "*.kt" > "$OUT/sources.txt"
+~/jdk17/bin/java -Xmx4g -cp "$MB/deps/kotlin-compiler-embeddable.jar:$MB/deps/kotlin-stdlib.jar:$MB/deps/trove4j.jar:$MB/deps/org.jetbrains.kotlinx_kotlinx-coroutines-core-jvm_1.7.3.jar:$MB/deps/org.jetbrains_annotations_13.0.jar" \
+  org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+  -cp "$CP:$AJAR" \
+  -Xplugin="$MB/deps/kotlin-compose-plugin.jar" \
+  -jvm-target 17 -d "$OUT/classes" @"$OUT/sources.txt"
+(cd "$OUT/classes" && ~/jdk17/bin/jar cf "$OUT/classes.jar" .)
+
+echo "== 3) d8 =="
+rm -rf "$OUT/dex"; mkdir -p "$OUT/dex"
+"$BT/d8" --lib "$AJAR" --min-api 26 --output "$OUT/dex" "$OUT/classes.jar" $(cat "$MB/jars_dex.txt")
+
+echo "== 4) package + align =="
+cp "$OUT/base.apk" "$OUT/unsigned.apk"
+(cd "$OUT/dex" && ~/jdk17/bin/jar uf "$OUT/unsigned.apk" classes*.dex)
+"$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+
+echo "== 5) sign (own key, local only) =="
+if [ ! -f "$ROOT/signing/mahfuz.jks" ]; then
+  mkdir -p "$ROOT/signing"
+  PASS=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
+  printf 'Store/Key password: %s\n' "$PASS" > "$ROOT/signing/SIGNING.txt"
+  chmod 600 "$ROOT/signing/SIGNING.txt"
+  ~/jdk17/bin/keytool -genkeypair -keystore "$ROOT/signing/mahfuz.jks" -alias mahfuz \
+    -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" \
+    -dname "CN=Mahfuz, O=Ahmed Bahrawy, C=EG" >/dev/null 2>&1
+  unset PASS
+fi
+PASS=$(grep '^Store/Key password:' "$ROOT/signing/SIGNING.txt" | sed 's/^Store\/Key password: *//')
+export MAHFUZ_KS_PASS="$PASS"
+"$BT/apksigner" sign --ks "$ROOT/signing/mahfuz.jks" --ks-key-alias mahfuz \
+  --ks-pass env:MAHFUZ_KS_PASS --key-pass env:MAHFUZ_KS_PASS \
+  --out "$ROOT/Mahfuz-v1.apk" "$OUT/aligned.apk"
+unset MAHFUZ_KS_PASS PASS
+"$BT/apksigner" verify "$ROOT/Mahfuz-v1.apk" && echo "signature OK"
+ls -la "$ROOT/Mahfuz-v1.apk"
