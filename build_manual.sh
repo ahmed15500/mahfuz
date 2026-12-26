@@ -16,7 +16,7 @@ echo "== 1) aapt2 compile+link =="
   --manifest "$ROOT/app/src/main/AndroidManifest.xml" \
   --java "$OUT/gen" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 2 --version-name 2.0 \
+  --version-code 3 --version-name 3.0 \
   "$OUT/res/app.zip" "$MB"/res-compiled/*.zip
 
 echo "== 2) kotlinc =="
@@ -32,7 +32,7 @@ find "$ROOT/app/src/main/java" -name "*.kt" > "$OUT/sources.txt"
 
 echo "== 3) d8 =="
 rm -rf "$OUT/dex"; mkdir -p "$OUT/dex"
-"$BT/d8" --lib "$AJAR" --min-api 26 --output "$OUT/dex" "$OUT/classes.jar" $(cat "$MB/jars_dex.txt")
+"$BT/d8" --lib "$AJAR" --min-api 26 --output "$OUT/dex" "$OUT/classes.jar" $(grep -vE 'icons-extended|lifecycle-runtime-compose' "$MB/jars_dex.txt")
 
 echo "== 4) package + align =="
 cp "$OUT/base.apk" "$OUT/unsigned.apk"
@@ -40,6 +40,8 @@ cp "$OUT/base.apk" "$OUT/unsigned.apk"
 # أصول أوفلاين: نص تنزيل حرفيًا
 mkdir -p "$OUT/assets" && cp "$ROOT/app/src/main/assets/"* "$OUT/assets/"
 (cd "$OUT" && ~/jdk17/bin/jar uf "$OUT/unsigned.apk" assets/quran-uthmani.txt)
+mkdir -p "$OUT/META-INF/services"
+cd "$OUT" && unzip -o -q "$MB/deps/org.jetbrains.kotlinx_kotlinx-coroutines-android_1.7.3.jar" "META-INF/services/*" && ~/jdk17/bin/jar uf "$OUT/unsigned.apk" META-INF/services/kotlinx.coroutines.CoroutineExceptionHandler META-INF/services/kotlinx.coroutines.internal.MainDispatcherFactory
 "$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
 echo "== 5) sign (own key, local only) =="
@@ -57,7 +59,7 @@ PASS=$(grep '^Store/Key password:' "$ROOT/signing/SIGNING.txt" | sed 's/^Store\/
 export MAHFUZ_KS_PASS="$PASS"
 "$BT/apksigner" sign --ks "$ROOT/signing/mahfuz.jks" --ks-key-alias mahfuz \
   --ks-pass env:MAHFUZ_KS_PASS --key-pass env:MAHFUZ_KS_PASS \
-  --out "$ROOT/Mahfuz-v2.apk" "$OUT/aligned.apk"
+  --out "$ROOT/Mahfuz-v3.apk" "$OUT/aligned.apk"
 unset MAHFUZ_KS_PASS PASS
-"$BT/apksigner" verify "$ROOT/Mahfuz-v2.apk" && echo "signature OK"
-ls -la "$ROOT/Mahfuz-v2.apk"
+"$BT/apksigner" verify "$ROOT/Mahfuz-v3.apk" && echo "signature OK"
+ls -la "$ROOT/Mahfuz-v3.apk"

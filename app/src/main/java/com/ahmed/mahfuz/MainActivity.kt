@@ -33,7 +33,6 @@ import java.io.File
 import java.time.LocalDate
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -99,7 +98,34 @@ class Store(ctx: Context) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        setContent { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { App() } }
+        // تشخيص آمن: أي عطل بدء يظهر بالعربي بدل keeps stopping
+        val crashFile = java.io.File(filesDir, "last-crash.txt")
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try { crashFile.writeText(e.stackTraceToString()) } catch (_: Exception) {}
+            prev?.uncaughtException(t, e)
+        }
+        try {
+            // فحص مسبق: النص موجود والموزع الرئيسي شغال
+            assets.open("quran-uthmani.txt").close()
+            kotlinx.coroutines.Dispatchers.Main.immediate
+            if (crashFile.exists() && crashFile.length() > 0) {
+                val trace = crashFile.readText().take(3000); crashFile.delete()
+                showDiag("محفوظ وقع المرة اللي فاتت، وده سبب الوقوع:\n\n$trace\n\nاقفل البرنامج وافتحه تاني، ولو اتكرر ابعت صورة الشاشة دي.")
+                return
+            }
+            setContent { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { App() } }
+        } catch (e: Throwable) {
+            showDiag("محفوظ ما قدرش يبدأ:\n\n${e.stackTraceToString().take(3000)}\n\nابعت صورة الشاشة دي.")
+        }
+    }
+    private fun showDiag(text: String) {
+        val tv = android.widget.TextView(this).apply {
+            this.text = text; textSize = 15f; setPadding(48, 64, 48, 64)
+            setTextColor(android.graphics.Color.rgb(23, 45, 58))
+            setBackgroundColor(android.graphics.Color.rgb(233, 239, 242))
+        }
+        setContentView(android.widget.ScrollView(this).apply { addView(tv) })
     }
 }
 
@@ -121,7 +147,7 @@ fun App() {
     var dlProgress by remember { mutableIntStateOf(-1) }
     var dlFile by remember { mutableStateOf<File?>(null) }
     val scope = rememberCoroutineScope()
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleOwner = ctx as androidx.lifecycle.LifecycleOwner
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_RESUME) scope.launch {
