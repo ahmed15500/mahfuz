@@ -96,36 +96,50 @@ class Store(ctx: Context) {
 }
 
 class MainActivity : ComponentActivity() {
+    private fun currentVersionCode(): Long = try {
+        @Suppress("DEPRECATION") packageManager.getPackageInfo(packageName, 0).versionCode.toLong()
+    } catch (_: Exception) { -1L }
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        // تشخيص آمن: أي عطل بدء يظهر بالعربي بدل keeps stopping
         val crashFile = java.io.File(filesDir, "last-crash.txt")
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            try { crashFile.writeText(e.stackTraceToString()) } catch (_: Exception) {}
+            try { crashFile.writeText("versionCode=" + currentVersionCode() + "\n" + e.stackTraceToString()) } catch (_: Exception) {}
             prev?.uncaughtException(t, e)
         }
-        try {
-            // فحص مسبق: النص موجود والموزع الرئيسي شغال
-            assets.open("quran-uthmani.txt").close()
-            kotlinx.coroutines.Dispatchers.Main.immediate
-            if (crashFile.exists() && crashFile.length() > 0) {
-                val trace = crashFile.readText().take(3000); crashFile.delete()
-                showDiag("محفوظ وقع المرة اللي فاتت، وده سبب الوقوع:\n\n$trace\n\nاقفل البرنامج وافتحه تاني، ولو اتكرر ابعت صورة الشاشة دي.")
+        // سجل وقعة من إصدار أقدم (أو بلا ختم إصدار) = قديم: يمسح ويدخل البرنامج على طول،
+        // عشان شاشة التشخيص ما تلفش في حلقة بعد التحديث.
+        if (crashFile.exists() && crashFile.length() > 0) {
+            val raw = try { crashFile.readText() } catch (_: Exception) { "" }
+            crashFile.delete()
+            val stamp = raw.lineSequence().firstOrNull()
+                ?.removePrefix("versionCode=")?.trim()?.toLongOrNull()
+            if (stamp != null && stamp == currentVersionCode()) {
+                val trace = raw.substringAfter("\n", raw).take(3000)
+                showDiag("محفوظ وقع المرة اللي فاتت، وده سبب الوقوع:\n\n$trace\n\nلو اتكرر ابعت صورة الشاشة دي.") { startApp() }
                 return
             }
+        }
+        startApp()
+    }
+
+    private fun startApp() {
+        try {
+            assets.open("quran-uthmani.txt").close()
+            kotlinx.coroutines.Dispatchers.Main.immediate
             setContent { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { App() } }
         } catch (e: Throwable) {
-            showDiag("محفوظ ما قدرش يبدأ:\n\n${e.stackTraceToString().take(3000)}\n\nابعت صورة الشاشة دي.")
+            showDiag("محفوظ ما قدرش يبدأ:\n\n${e.stackTraceToString().take(3000)}\n\nابعت صورة الشاشة دي.") { startApp() }
         }
     }
-    private fun showDiag(text: String) {
-        val tv = android.widget.TextView(this).apply {
-            this.text = text; textSize = 15f; setPadding(48, 64, 48, 64)
-            setTextColor(android.graphics.Color.rgb(23, 45, 58))
-            setBackgroundColor(android.graphics.Color.rgb(233, 239, 242))
-        }
-        setContentView(android.widget.ScrollView(this).apply { addView(tv) })
+
+    private fun showDiag(text: String, onContinue: () -> Unit) {
+        // التشخيص في Activity عادية منفصلة، وسجل الوقعة اتمسح قبل العرض أصلًا.
+        try { java.io.File(filesDir, "last-crash.txt").delete() } catch (_: Exception) {}
+        startActivity(android.content.Intent(this, DiagActivity::class.java)
+            .putExtra("trace", text))
+        finish()
     }
 }
 

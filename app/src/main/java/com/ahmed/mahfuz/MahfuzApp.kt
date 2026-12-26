@@ -9,7 +9,12 @@ class MahfuzApp : Application() {
         super.attachBaseContext(base)
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            try { File(filesDir, "last-crash.txt").writeText(e.stackTraceToString()) } catch (_: Exception) {}
+            try {
+                @Suppress("DEPRECATION")
+                val code = packageManager.getPackageInfo(packageName, 0).versionCode
+                File(filesDir, "last-crash.txt")
+                    .writeText("versionCode=" + code + "\n" + e.stackTraceToString())
+            } catch (_: Exception) {}
             prev?.uncaughtException(t, e)
         }
     }
