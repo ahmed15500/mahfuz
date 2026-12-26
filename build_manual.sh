@@ -16,7 +16,7 @@ echo "== 1) aapt2 compile+link =="
   --manifest "$ROOT/app/src/main/AndroidManifest.xml" \
   --java "$OUT/gen" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 5 --version-name 5.0 \
+  --version-code 6 --version-name 6.0 \
   --extra-packages androidx.activity:androidx.compose.foundation:androidx.compose.material3:androidx.compose.ui:androidx.compose.ui.graphics:androidx.core:androidx.core.viewtree:androidx.customview.poolingcontainer:androidx.lifecycle.runtime:androidx.lifecycle.viewmodel:androidx.savedstate:androidx.startup:androidx.emoji2:androidx.profileinstaller:androidx.compose.animation:androidx.compose.runtime \
   "$OUT/res/app.zip" "$MB"/res-compiled/*.zip
 
@@ -34,7 +34,7 @@ find "$OUT/gen" -name "R.java" > "$OUT/rsources.txt" && ~/jdk17/bin/javac -cp "$
 
 echo "== 3) d8 =="
 rm -rf "$OUT/dex"; mkdir -p "$OUT/dex"
-"$BT/d8" --lib "$AJAR" --min-api 26 --output "$OUT/dex" "$OUT/classes.jar" $(grep -vE 'icons-extended|lifecycle-runtime-compose' "$MB/jars_dex.txt")
+"$BT/d8" --lib "$AJAR" --min-api 26 --output "$OUT/dex" "$OUT/classes.jar" $(grep -vE 'icons-extended' "$MB/jars_dex.txt")
 
 echo "== 4) package + align =="
 cp "$OUT/base.apk" "$OUT/unsigned.apk"
@@ -61,7 +61,7 @@ PASS=$(grep '^Store/Key password:' "$ROOT/signing/SIGNING.txt" | sed 's/^Store\/
 export MAHFUZ_KS_PASS="$PASS"
 "$BT/apksigner" sign --ks "$ROOT/signing/mahfuz.jks" --ks-key-alias mahfuz \
   --ks-pass env:MAHFUZ_KS_PASS --key-pass env:MAHFUZ_KS_PASS \
-  --out "$ROOT/Mahfuz-v5.apk" "$OUT/aligned.apk"
+  --out "$ROOT/Mahfuz-v6.apk" "$OUT/aligned.apk"
 unset MAHFUZ_KS_PASS PASS
-"$BT/apksigner" verify "$ROOT/Mahfuz-v5.apk" && echo "signature OK"
-ls -la "$ROOT/Mahfuz-v5.apk"
+"$BT/apksigner" verify "$ROOT/Mahfuz-v6.apk" && echo "signature OK"
+ls -la "$ROOT/Mahfuz-v6.apk"

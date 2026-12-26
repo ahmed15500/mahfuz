@@ -13,7 +13,7 @@ import java.net.URL
 
 // تحديث ذاتي: فحص عند كل دخول/عودة، تنزيل داخل البرنامج، تثبيت منه بلا متصفح.
 object Updater {
-    const val CURRENT_CODE = 5
+    const val CURRENT_CODE = 6
     private const val API = "https://api.github.com/repos/ahmed15500/mahfuz/releases/latest"
 
     data class Release(val code: Int, val name: String, val apkUrl: String, val apkName: String)
