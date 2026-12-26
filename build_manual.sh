@@ -16,7 +16,7 @@ echo "== 1) aapt2 compile+link =="
   --manifest "$ROOT/app/src/main/AndroidManifest.xml" \
   --java "$OUT/gen" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 1 --version-name 1.0 \
+  --version-code 2 --version-name 2.0 \
   "$OUT/res/app.zip" "$MB"/res-compiled/*.zip
 
 echo "== 2) kotlinc =="
@@ -37,6 +37,9 @@ rm -rf "$OUT/dex"; mkdir -p "$OUT/dex"
 echo "== 4) package + align =="
 cp "$OUT/base.apk" "$OUT/unsigned.apk"
 (cd "$OUT/dex" && ~/jdk17/bin/jar uf "$OUT/unsigned.apk" classes*.dex)
+# أصول أوفلاين: نص تنزيل حرفيًا
+mkdir -p "$OUT/assets" && cp "$ROOT/app/src/main/assets/"* "$OUT/assets/"
+(cd "$OUT" && ~/jdk17/bin/jar uf "$OUT/unsigned.apk" assets/quran-uthmani.txt)
 "$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
 echo "== 5) sign (own key, local only) =="
@@ -54,7 +57,7 @@ PASS=$(grep '^Store/Key password:' "$ROOT/signing/SIGNING.txt" | sed 's/^Store\/
 export MAHFUZ_KS_PASS="$PASS"
 "$BT/apksigner" sign --ks "$ROOT/signing/mahfuz.jks" --ks-key-alias mahfuz \
   --ks-pass env:MAHFUZ_KS_PASS --key-pass env:MAHFUZ_KS_PASS \
-  --out "$ROOT/Mahfuz-v1.apk" "$OUT/aligned.apk"
+  --out "$ROOT/Mahfuz-v2.apk" "$OUT/aligned.apk"
 unset MAHFUZ_KS_PASS PASS
-"$BT/apksigner" verify "$ROOT/Mahfuz-v1.apk" && echo "signature OK"
-ls -la "$ROOT/Mahfuz-v1.apk"
+"$BT/apksigner" verify "$ROOT/Mahfuz-v2.apk" && echo "signature OK"
+ls -la "$ROOT/Mahfuz-v2.apk"

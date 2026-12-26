@@ -31,6 +31,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // سكينة الموج
 val Petrol = Color(0xFF176B80); val Bg = Color(0xFFE9EFF2); val Surface = Color(0xFFF7FAFB)
@@ -110,6 +116,31 @@ fun App() {
     var spots by remember { mutableStateOf(store.load()) }
     var tab by remember { mutableIntStateOf(0) }
     var msg by remember { mutableStateOf("") }
+    // تحديث ذاتي عند كل دخول وعودة
+    var update by remember { mutableStateOf<Updater.Release?>(null) }
+    var dlProgress by remember { mutableIntStateOf(-1) }
+    var dlFile by remember { mutableStateOf<File?>(null) }
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) scope.launch {
+                val rel = withContext(Dispatchers.IO) { Updater.check() }
+                if (rel != null && dlFile == null) update = rel
+                // حزم المحتوى: فحص البيان مع فحص الإصدار، تنزيل بلا تحديث برنامج
+                val packs = withContext(Dispatchers.IO) { ContentPacks.check() }
+                val stale = packs.filter { it.version > ContentPacks.installed(ctx, it.id) }
+                if (stale.isNotEmpty()) {
+                    msg = "بينزل محتوى جديد جوا البرنامج…"
+                    val ok = withContext(Dispatchers.IO) {
+                        stale.all { ContentPacks.download(ctx, it) {} } }
+                    msg = if (ok) "المحتوى اتحدث" else "تنزيل المحتوى فشل، هيعيد المحاولة"
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
     fun persist() { store.save(spots); spots = spots.toMutableList() }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -141,6 +172,39 @@ fun App() {
         }) { pad ->
             Column(Modifier.padding(pad).padding(20.dp).fillMaxSize()) {
                 if (msg.isNotEmpty()) Text(msg, color = primary)
+                update?.let { rel ->
+                    Card(shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = surface),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("في إصدار أحدث: ${rel.name} (v${rel.code})", color = ink,
+                                fontWeight = FontWeight.Medium)
+                            when {
+                                dlFile != null -> Button(onClick = {
+                                    if (Updater.canInstall(ctx)) Updater.install(ctx, dlFile!!)
+                                    else ctx.startActivity(Updater.installPermissionIntent(ctx))
+                                }, colors = ButtonDefaults.buttonColors(containerColor = primary)) {
+                                    Text(if (Updater.canInstall(ctx)) "تثبيت التحديث" else "السماح بالتثبيت من محفوظ") }
+                                dlProgress >= 0 -> {
+                                    LinearProgressIndicator(progress = { dlProgress / 100f },
+                                        color = primary, modifier = Modifier.fillMaxWidth())
+                                    Text("بينزل جوا البرنامج… $dlProgress٪", color = Muted)
+                                }
+                                else -> Button(onClick = {
+                                    dlProgress = 0
+                                    scope.launch {
+                                        val f = withContext(Dispatchers.IO) {
+                                            Updater.download(ctx, rel) { p ->
+                                                scope.launch { dlProgress = p } } }
+                                        dlProgress = -1; dlFile = f
+                                        msg = if (f != null) "نزل التحديث، جاهز للتثبيت" else "التنزيل فشل، جرب تاني"
+                                    }
+                                }, colors = ButtonDefaults.buttonColors(containerColor = primary)) {
+                                    Text("نزّل وحدّث من جوا البرنامج") }
+                            }
+                        }
+                    }
+                }
                 if (tab == 0) Wird(surface, ink, primary, coral) { label ->
                     val s = spots.firstOrNull { it.label == label }
                         ?: Spot(label, label, "تعثرت هنا", 0, today(), 0, false).also { spots.add(it) }
@@ -166,23 +230,42 @@ fun Wird(surface: Color, ink: Color, primary: Color, coral: Color, onStumble: (S
     var playing by remember { mutableStateOf(false) }
     var tafsirOpen by remember { mutableStateOf(false) }
     var hidden by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    var surah by remember { mutableIntStateOf(12) }
+    var fromA by remember { mutableIntStateOf(4) }
+    var toA by remember { mutableIntStateOf(6) }
+    val count = remember(surah) { Quran.ayahCount(ctx, surah) }
+    val passage = remember(surah, fromA, toA) { Quran.passage(ctx, surah, fromA, toA) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text("محفوظ", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = ink)
         Text("⚙", fontSize = 22.sp, color = ink)
     }
-    Text("يوسف · الآيات ٤–٦ · الاستماع والترديد · ٦ دقائق", color = Muted)
+    Text("${Quran.SURAHS[surah - 1]} · الآيات $fromA–$toA من $count · الاستماع والترديد · ٦ دقائق", color = Muted)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { if (surah > 1) { surah--; fromA = 1; toA = 3 } }) { Text("‹ سورة") }
+        Text("${Quran.SURAHS[surah - 1]} ($surah)", color = ink, fontWeight = FontWeight.Medium)
+        TextButton(onClick = { if (surah < 114) { surah++; fromA = 1; toA = 3 } }) { Text("سورة ›") }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { if (fromA > 1) fromA-- }) { Text("من −") }
+        Text("من $fromA", color = ink)
+        TextButton(onClick = { if (fromA < toA) fromA++ }) { Text("من +") }
+        TextButton(onClick = { if (toA > fromA) toA-- }) { Text("إلى −") }
+        Text("إلى $toA", color = ink)
+        TextButton(onClick = { if (toA < count) toA++ }) { Text("إلى +") }
+    }
     Spacer(Modifier.height(12.dp))
     LinearProgressIndicator(progress = { 0.45f }, color = primary, modifier = Modifier.fillMaxWidth().height(3.dp))
     Spacer(Modifier.height(18.dp))
     Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = surface),
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            // محتوى تجريبي — النص المرخص والتفسير والصوت قيد التحقق من الإذن
-            Text(if (hidden) "﴿ … استرجع من حفظك … ﴾"
-                 else "﴿إِذْ قَالَ يُوسُفُ لِأَبِيهِ يَا أَبَتِ إِنِّي رَأَيْتُ أَحَدَ عَشَرَ كَوْكَبًا وَالشَّمْسَ وَالْقَمَرَ رَأَيْتُهُمْ لِي سَاجِدِينَ﴾",
-                fontSize = 30.sp, lineHeight = 57.sp, textAlign = TextAlign.Center,
+            Text(if (hidden) "﴿ … استرجع من حفظك … ﴾" else passage,
+                fontSize = 28.sp, lineHeight = 53.sp, textAlign = TextAlign.Center,
                 fontFamily = FontFamily.Serif, color = ink)
-            Text("محتوى تجريبي لحين اعتماد النص المرخص", color = coral, fontSize = 12.sp)
+            Text("النص: مشروع تنزيل Tanzil العثماني 1.1 — tanzil.net", color = Muted, fontSize = 12.sp)
             HorizontalDivider(color = Border, modifier = Modifier.padding(vertical = 12.dp))
             TextButton(onClick = { tafsirOpen = !tafsirOpen }) {
                 Text(if (tafsirOpen) "التفسير الميسر ▴" else "التفسير الميسر ▾", color = primary) }
@@ -207,7 +290,7 @@ fun Wird(surface: Color, ink: Color, primary: Color, coral: Color, onStumble: (S
         modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
     Spacer(Modifier.height(16.dp))
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Button(onClick = { onStumble("يوسف ٥") }, shape = RoundedCornerShape(24.dp),
+        Button(onClick = { onStumble("${Quran.SURAHS[surah - 1]} $fromA–$toA") }, shape = RoundedCornerShape(24.dp),
             colors = ButtonDefaults.buttonColors(containerColor = coral),
             modifier = Modifier.width(160.dp).height(48.dp)) { Text("تلخبطت", fontSize = 17.sp) }
     }
