@@ -30,4 +30,12 @@ object Quran {
         return (a..b).joinToString(" ") { "${list[it]} ﴿${it + 1}﴾" }
     }
     fun ayahCount(ctx: Context, surah: Int) = load(ctx)[surah]?.size ?: 0
+
+    // آيات المقطع برقم كل آية — النص حرفيًا كما في ملف تنزيل
+    fun verses(ctx: Context, surah: Int, from: Int, to: Int): List<Pair<Int, String>> {
+        val list = load(ctx)[surah] ?: return emptyList()
+        val a = (from - 1).coerceIn(0, list.size - 1)
+        val b = (to - 1).coerceIn(a, list.size - 1)
+        return (a..b).map { (it + 1) to list[it] }
+    }
 }
