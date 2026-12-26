@@ -1,7 +1,10 @@
 package com.ahmed.mahfuz
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -27,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,17 +66,36 @@ fun palette(dark: Boolean) = if (dark) Palette(
     coral = Color(0xFFB65D43), border = Color(0xFFD5E0E5), dark = false
 )
 
+val Alexandria = FontFamily(Font(R.font.alexandria))
+val Uthmanic = FontFamily(Font(R.font.uthmanic_hafs))
+val AmiriQuran = FontFamily(Font(R.font.amiri_quran))
+fun quranFont(i: Int) = when (i) { 1 -> AmiriQuran; 2 -> Alexandria; else -> Uthmanic }
+
 // مرآة منطق نواة Rust (core/src/lib.rs) — تباعد ١/٣/٧/١٦
 val INTERVALS = longArrayOf(1, 3, 7, 16)
 data class Spot(var id: String, var label: String, var reason: String, var stage: Int,
                 var dueDay: Long, var stumbles: Int, var heard: Boolean) {
+    // الجدولة من نواة Rust عبر UniFFI، ولو المكتبة ما اتحملتش (معمارية قديمة) نرجع لمنطق Kotlin
     fun succeed(today: Long) {
-        if (stage < INTERVALS.size) stage++
-        dueDay = today + if (stage < INTERVALS.size) INTERVALS[stage] else 30
+        try {
+            val r = com.ahmed.mahfuz.core.spotSucceed(
+                com.ahmed.mahfuz.core.SpotState(id, stage, dueDay, stumbles, heard), today)
+            stage = r.stage; dueDay = r.dueDay; stumbles = r.stumbles; heard = r.heard
+        } catch (e: Throwable) {
+            if (stage < INTERVALS.size) stage++
+            dueDay = today + if (stage < INTERVALS.size) INTERVALS[stage] else 30
+        }
         reason = "حان وقتها"
     }
     fun stumble(today: Long) {
-        stumbles++; stage = maxOf(0, stage - 1); dueDay = today + 1; reason = "تعثرت هنا"
+        try {
+            val r = com.ahmed.mahfuz.core.spotStumble(
+                com.ahmed.mahfuz.core.SpotState(id, stage, dueDay, stumbles, heard), today)
+            stage = r.stage; dueDay = r.dueDay; stumbles = r.stumbles; heard = r.heard
+        } catch (e: Throwable) {
+            stumbles++; stage = maxOf(0, stage - 1); dueDay = today + 1
+        }
+        reason = "تعثرت هنا"
     }
     fun toJson() = JSONObject().apply {
         put("id", id); put("label", label); put("reason", reason); put("stage", stage)
@@ -255,6 +278,19 @@ fun App() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
+    DisposableEffect(Unit) {
+        val rx = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                val label = i?.getStringExtra("label") ?: return
+                val sp = spots.firstOrNull { it.label == label }
+                    ?: Spot(label, label, "تعثرت هنا", 0, today(), 0, false).also { spots.add(it) }
+                sp.stumble(today()); persist(); msg = "تلخبطت اتسجلت من زر السماعة — ترجع بكرة"
+            }
+        }
+        ctx.registerReceiver(rx, IntentFilter(AudioService.ACTION_STUMBLE_EVENT),
+            Context.RECEIVER_NOT_EXPORTED)
+        onDispose { try { ctx.unregisterReceiver(rx) } catch (_: Exception) {} }
+    }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri != null) {
@@ -282,6 +318,7 @@ fun App() {
     }
 
     MaterialTheme(
+        typography = Typography(bodyLarge = androidx.compose.ui.text.TextStyle(fontFamily = Alexandria), bodyMedium = androidx.compose.ui.text.TextStyle(fontFamily = Alexandria), titleLarge = androidx.compose.ui.text.TextStyle(fontFamily = Alexandria)),
         colorScheme = if (dark) darkColorScheme(primary = p.primary, background = p.bg, surface = p.surface)
         else lightColorScheme(primary = p.primary, background = p.bg, surface = p.surface)
     ) {
@@ -402,7 +439,7 @@ fun Wird(p: Palette, prefs: Prefs, onPrefs: () -> Unit, onSettings: () -> Unit,
     val fromA = prefs.fromA.coerceIn(1, maxOf(1, count))
     val toA = prefs.toA.coerceIn(fromA, maxOf(fromA, count))
     val verses = remember(surah, fromA, toA) { Quran.verses(ctx, surah, fromA, toA) }
-    val font = when (prefs.font) { 1 -> FontFamily.SansSerif; 2 -> FontFamily.Default; else -> FontFamily.Serif }
+    val font = quranFont(prefs.font)
 
     LaunchedEffect(playing, mode) {
         while (playing && mode == 1) {
@@ -460,9 +497,30 @@ fun Wird(p: Palette, prefs: Prefs, onPrefs: () -> Unit, onSettings: () -> Unit,
         Text(if (tafsirOpen) "التفسير الميسر ▴" else "التفسير الميسر ▾", color = p.primary,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().clickable { tafsirOpen = !tafsirOpen }.padding(6.dp))
-        if (tafsirOpen) Text(
-            "موضع التفسير الميسر حرفيًا بعد التحقق من إذن النشر — لا تفسير مولّد.",
-            color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        if (tafsirOpen) {
+            var tafsir by remember(surah, fromA, toA) {
+                mutableStateOf(Tafsir.cached(ctx, surah, fromA, toA))
+            }
+            var tafsirMsg by remember(surah, fromA, toA) { mutableStateOf("") }
+            LaunchedEffect(surah, fromA, toA) {
+                if (tafsir == null) {
+                    tafsirMsg = "بينزل التفسير الميسر…"
+                    val got = withContext(Dispatchers.IO) { Tafsir.fetch(ctx, surah, fromA, toA) }
+                    tafsir = got
+                    tafsirMsg = if (got == null) "محتاج نت أول مرة، وبعدها يشتغل أوفلاين" else ""
+                }
+            }
+            if (tafsirMsg.isNotEmpty()) Text(tafsirMsg, color = p.muted,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            tafsir?.forEach { (n, t) ->
+                Text("﴿$n﴾ $t", color = p.ink, fontSize = 16.sp,
+                    lineHeight = 30.sp, fontFamily = Alexandria,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+            }
+            Text("التفسير الميسر — مجمع الملك فهد لطباعة المصحف الشريف، حرفيًا عبر AlQuran Cloud",
+                color = p.muted, fontSize = 12.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth())
+        }
         if (mode == 0) {
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
@@ -495,7 +553,11 @@ fun Wird(p: Palette, prefs: Prefs, onPrefs: () -> Unit, onSettings: () -> Unit,
         Spacer(Modifier.width(22.dp))
         CircleBtn(p, if (playing) "❚❚" else "▶", 72, filled = true) {
             playing = !playing
-            if (playing && mode != 1) mode = 1
+            if (playing) {
+                if (mode != 1) mode = 1
+                AudioService.start(ctx, surah, fromA, toA, prefs.reciter, prefs.pauseSec,
+                    "${Quran.SURAHS[surah - 1]} $fromA–$toA")
+            } else AudioService.stop(ctx)
         }
         Spacer(Modifier.width(22.dp))
         CircleBtn(p, "⏭", 46) {
@@ -504,8 +566,8 @@ fun Wird(p: Palette, prefs: Prefs, onPrefs: () -> Unit, onSettings: () -> Unit,
     }
     Spacer(Modifier.height(8.dp))
     Text(
-        if (mode == 1) "ردّد بصوت عالٍ · وقفة ${prefs.pauseSec} ثوانٍ · تكرار $repeats · صوت ${SettingsStore.RECITERS[prefs.reciter]} قيد الاعتماد المرخص"
-        else "الصوت المرخص قيد الاعتماد — المشغل للترديد والتنقل الآن",
+        if (mode == 1) "بيتلو ${SettingsStore.RECITERS[prefs.reciter]} آية آية ويلف المقطع · وقفة ${prefs.pauseSec} ثوانٍ · تكرار $repeats · شغال والشاشة مقفولة · زر السماعة = تلخبطت"
+        else "دوس ▶ لتلاوة المقطع آية آية، وتتخزن فتشتغل أوفلاين بعد أول مرة",
         color = p.muted, fontSize = 12.sp, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(16.dp))
@@ -659,9 +721,7 @@ fun SettingsScreen(p: Palette, prefs: Prefs, onChange: () -> Unit,
         )
         Text("بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ", color = p.ink,
             fontSize = prefs.textSize.sp, textAlign = TextAlign.Center,
-            fontFamily = when (prefs.font) {
-                1 -> FontFamily.SansSerif; 2 -> FontFamily.Default; else -> FontFamily.Serif
-            }, modifier = Modifier.fillMaxWidth())
+fontFamily = quranFont(prefs.font), modifier = Modifier.fillMaxWidth())
         HorizontalDivider(color = p.border, modifier = Modifier.padding(vertical = 8.dp))
         SettingRow(p, "خط القرآن", SettingsStore.FONTS[prefs.font]) {
             Pill(p, "تغيير ›") { prefs.font = (prefs.font + 1) % SettingsStore.FONTS.size; onChange() }
@@ -669,7 +729,7 @@ fun SettingsScreen(p: Palette, prefs: Prefs, onChange: () -> Unit,
         SettingRow(p, "الوضع الليلي", SettingsStore.DARK_LABELS[prefs.darkMode]) {
             Pill(p, "تغيير ›") { prefs.darkMode = (prefs.darkMode + 1) % 3; onChange() }
         }
-        SettingRow(p, "القارئ", SettingsStore.RECITERS[prefs.reciter] + " · الصوت قيد الاعتماد المرخص") {
+        SettingRow(p, "القارئ", SettingsStore.RECITERS[prefs.reciter] + " · آية آية من EveryAyah") {
             Pill(p, "تغيير ›") {
                 prefs.reciter = (prefs.reciter + 1) % SettingsStore.RECITERS.size; onChange()
             }
@@ -715,7 +775,7 @@ fun SettingsScreen(p: Palette, prefs: Prefs, onChange: () -> Unit,
             Pill(p, "استيراد") { onImport() }
         }
         Spacer(Modifier.height(12.dp))
-        Text("النص: مشروع تنزيل Tanzil العثماني 1.1 حرفيًا — tanzil.net · التطبيق لا يحكم بصحة التلاوة",
+        Text("النص: تنزيل Tanzil العثماني 1.1 — tanzil.net · الصوت: EveryAyah.com بإسناده · التفسير الميسر: مجمع الملك فهد عبر AlQuran Cloud · الخط العثماني: مجمع الملك فهد بلا تعديل · Alexandria وAmiri Quran برخصة OFL · التطبيق لا يحكم بصحة التلاوة",
             color = p.muted, fontSize = 12.sp)
     }
 }

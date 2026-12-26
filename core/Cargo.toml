@@ -6,3 +6,13 @@ edition = "2021"
 [lib]
 name = "mahfuz_core"
 crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+# Pinned exactly: the bindgen CLI (core/uniffi-bindgen) must match this
+# version, UniFFI verifies a checksum between generated bindings and .so.
+uniffi = "=0.33.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"

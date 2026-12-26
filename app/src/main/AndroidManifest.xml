@@ -4,7 +4,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-    <application android:name=".MahfuzApp" android:label="محفوظ" android:supportsRtl="true" android:theme="@style/Theme.Mahfuz">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <application android:name=".MahfuzApp" android:label="محفوظ" android:icon="@mipmap/mahfuz_launcher" android:roundIcon="@mipmap/mahfuz_launcher_round" android:supportsRtl="true" android:theme="@style/Theme.Mahfuz">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -12,6 +14,8 @@
             </intent-filter>
         </activity>
         <activity android:name=".DiagActivity" android:exported="false"/>
+        <service android:name=".AudioService" android:exported="false"
+            android:foregroundServiceType="mediaPlayback"/>
         <receiver android:name=".ReminderReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
