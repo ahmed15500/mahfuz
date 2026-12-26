@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ahmed.mahfuz">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-    <application android:label="محفوظ" android:supportsRtl="true" android:theme="@style/Theme.Mahfuz">
+    <application android:name=".MahfuzApp" android:label="محفوظ" android:supportsRtl="true" android:theme="@style/Theme.Mahfuz">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

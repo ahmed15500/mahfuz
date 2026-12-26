@@ -16,7 +16,8 @@ echo "== 1) aapt2 compile+link =="
   --manifest "$ROOT/app/src/main/AndroidManifest.xml" \
   --java "$OUT/gen" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 3 --version-name 3.0 \
+  --version-code 4 --version-name 4.0 \
+  --extra-packages androidx.activity:androidx.compose.foundation:androidx.compose.material3:androidx.compose.ui:androidx.compose.ui.graphics:androidx.core:androidx.core.viewtree:androidx.customview.poolingcontainer:androidx.lifecycle.runtime:androidx.lifecycle.viewmodel:androidx.savedstate:androidx.startup:androidx.emoji2:androidx.profileinstaller:androidx.compose.animation:androidx.compose.runtime \
   "$OUT/res/app.zip" "$MB"/res-compiled/*.zip
 
 echo "== 2) kotlinc =="
@@ -28,6 +29,7 @@ find "$ROOT/app/src/main/java" -name "*.kt" > "$OUT/sources.txt"
   -cp "$CP:$AJAR" \
   -Xplugin="$MB/deps/kotlin-compose-plugin.jar" \
   -jvm-target 17 -d "$OUT/classes" @"$OUT/sources.txt"
+find "$OUT/gen" -name "R.java" > "$OUT/rsources.txt" && ~/jdk17/bin/javac -cp "$AJAR" -d "$OUT/classes" @"$OUT/rsources.txt"
 (cd "$OUT/classes" && ~/jdk17/bin/jar cf "$OUT/classes.jar" .)
 
 echo "== 3) d8 =="
@@ -59,7 +61,7 @@ PASS=$(grep '^Store/Key password:' "$ROOT/signing/SIGNING.txt" | sed 's/^Store\/
 export MAHFUZ_KS_PASS="$PASS"
 "$BT/apksigner" sign --ks "$ROOT/signing/mahfuz.jks" --ks-key-alias mahfuz \
   --ks-pass env:MAHFUZ_KS_PASS --key-pass env:MAHFUZ_KS_PASS \
-  --out "$ROOT/Mahfuz-v3.apk" "$OUT/aligned.apk"
+  --out "$ROOT/Mahfuz-v4.apk" "$OUT/aligned.apk"
 unset MAHFUZ_KS_PASS PASS
-"$BT/apksigner" verify "$ROOT/Mahfuz-v3.apk" && echo "signature OK"
-ls -la "$ROOT/Mahfuz-v3.apk"
+"$BT/apksigner" verify "$ROOT/Mahfuz-v4.apk" && echo "signature OK"
+ls -la "$ROOT/Mahfuz-v4.apk"
